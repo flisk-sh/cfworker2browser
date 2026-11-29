@@ -6,5 +6,7 @@
     "workflow-permissions": "report",
     "dead-links": "report",
     "done-without-green": "block"
-  }
+  },
+  "status": "experimental",
+  "owner": "@odykyi"
 }
