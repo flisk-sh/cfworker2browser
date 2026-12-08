@@ -63,6 +63,8 @@ sites like any script in the tab, subject to CORS. Do not run Workers you do not
 | `d1` | `{ module, sqlJs, wasm }`, see below |
 | `entry`, `WorkerClass` | where `worker-entry.js` is, and the Worker constructor (for tests) |
 
+When using `persist`, await `w.stop()` before replacing the worker. It commits completed KV and R2 writes before terminating. If the final save fails, `stop()` rejects and still terminates the worker. Use `await w.idle()` first if those writes run in `ctx.waitUntil()`.
+
 ### D1
 
 `sh vendor/get.sh` downloads sql.js 1.12.0 (`sql-wasm.js`, `sql-wasm.wasm`, MIT) and checks each file against a pinned sha256.

@@ -11,13 +11,11 @@ const open = (name) =>
 const tx = async (name, mode, fn) => {
   const db = await open(name);
   return new Promise((resolve, reject) => {
-    const req = fn(db.transaction('snap', mode).objectStore('snap'));
-    req.onsuccess = () => {
-      db.close();
-      resolve(req.result);
-    };
-    req.onerror = () => reject(req.error);
-  });
+    const transaction = db.transaction('snap', mode);
+    const req = fn(transaction.objectStore('snap'));
+    transaction.oncomplete = () => resolve(req.result);
+    transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
+  }).finally(() => db.close());
 };
 
 export const loadSnapshot = async (name) => (await tx(name, 'readonly', (s) => s.get('current'))) ?? {};
