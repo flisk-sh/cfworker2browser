@@ -9,6 +9,7 @@
 export { readConfig, parseToml } from './config.js';
 
 const NO_BODY = [101, 204, 205, 304];
+const FLUSH_TIMEOUT_MS = 5000;
 
 export async function startWorker({
   code,
@@ -27,6 +28,7 @@ export async function startWorker({
   let seq = 0;
   const calls = new Map();
   let stopped = false;
+  let shutdown;
 
   worker.onmessage = async ({ data: m }) => {
     if (m.type === 'error') return onError(m.message);
@@ -66,12 +68,31 @@ export async function startWorker({
     });
   };
 
-  function stop() {
-    if (stopped) return;
+  function terminate() {
     stopped = true;
     worker.terminate();
     for (const c of calls.values()) c.reject(new Error('This worker has stopped'));
     calls.clear();
+  }
+
+  function stop() {
+    if (shutdown) return shutdown;
+    if (!persist) {
+      terminate();
+      shutdown = Promise.resolve();
+      return shutdown;
+    }
+    const saving = call({ type: 'flush' });
+    stopped = true;
+    let timer;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Timed out saving the Worker snapshot')), FLUSH_TIMEOUT_MS);
+    });
+    shutdown = Promise.race([saving, deadline]).finally(() => {
+      clearTimeout(timer);
+      terminate();
+    });
+    return shutdown;
   }
 
   let info;
@@ -81,7 +102,7 @@ export async function startWorker({
       options: { code, config, vars, secrets, persist, d1, serviceNames: Object.keys(services) },
     });
   } catch (e) {
-    stop();
+    terminate();
     throw e;
   }
 
@@ -100,6 +121,6 @@ export async function startWorker({
     idle: () => call({ type: 'idle' }),
     // KV and R2 contents, as saved by `persist`.
     snapshot: () => call({ type: 'snapshot' }),
-    async stop() { stop(); },
+    stop,
   };
 }

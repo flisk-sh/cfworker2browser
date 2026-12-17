@@ -4,7 +4,7 @@ import { createWorkerRuntime } from './runtime.js';
 import { loadSnapshot, saveSnapshot } from './idb.js';
 
 let rt = null;
-let saveTimer = 0;
+let flush = () => Promise.resolve();
 const serviceCalls = new Map();
 let serviceSeq = 0;
 
@@ -35,6 +35,32 @@ async function start(options) {
   const { persist, d1, serviceNames = [], ...rest } = options;
   const services = Object.fromEntries(serviceNames.map((n) => [n, serviceProxy(n)]));
   const storage = persist ? await loadSnapshot(persist).catch(() => ({})) : {};
+  let onChange;
+  if (persist) {
+    let timer;
+    let revision = 0;
+    let saved = 0;
+    let saving = Promise.resolve();
+    const save = () => {
+      // Keep the final flush behind any transaction the debounce already started.
+      saving = saving.catch(() => {}).then(async () => {
+        if (saved === revision) return;
+        const current = revision;
+        await saveSnapshot(persist, rt.snapshot());
+        saved = current;
+      });
+      return saving;
+    };
+    onChange = () => {
+      revision++;
+      clearTimeout(timer);
+      timer = setTimeout(() => save().catch(() => {}), 200);
+    };
+    flush = () => {
+      clearTimeout(timer);
+      return save();
+    };
+  }
   let openD1;
   if (d1?.module) openD1 = (await import(/* @vite-ignore */ d1.module)).default.bind(null, d1);
   rt = await createWorkerRuntime({
@@ -43,12 +69,7 @@ async function start(options) {
     storage,
     openD1,
     onError: (e) => self.postMessage({ type: 'error', message: String(e?.stack ?? e) }),
-    onChange: persist
-      ? () => {
-          clearTimeout(saveTimer);
-          saveTimer = setTimeout(() => rt && saveSnapshot(persist, rt.snapshot()).catch(() => {}), 200);
-        }
-      : undefined,
+    onChange,
   });
   return { name: rt.config.name, crons: rt.config.crons };
 }
@@ -77,6 +98,7 @@ self.onmessage = async ({ data: m }) => {
     if (m.type === 'scheduled') return reply(m.id, await rt.scheduled(m.cron));
     if (m.type === 'idle') return reply(m.id, await rt.idle());
     if (m.type === 'snapshot') return reply(m.id, rt.snapshot());
+    if (m.type === 'flush') { await flush(); return reply(m.id); }
     throw new Error(`Unknown message ${m.type}`);
   } catch (e) {
     fail(m.id, e);
