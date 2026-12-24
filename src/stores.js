@@ -90,7 +90,7 @@ export class MemoryKV {
   }
 
   async list({ prefix = '', limit = 1000, cursor } = {}) {
-    const names = [...this.m.keys()].filter((k) => k.startsWith(prefix) && this.#entry(k)).sort();
+    const names = [...this.m.keys()].filter((k) => k.startsWith(prefix) && this.#entry(k)).sort((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
     let start = 0;
     if (cursor) {
       const after = unb64(cursor);
@@ -198,7 +198,7 @@ export class MemoryR2 {
   }
 
   async list({ prefix = '', limit = 1000, cursor, delimiter } = {}) {
-    const names = [...this.m.keys()].filter((k) => k.startsWith(prefix)).sort();
+    const names = [...this.m.keys()].filter((k) => k.startsWith(prefix)).sort((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
     const start = cursor ? Math.max(0, names.findIndex((n) => n > unb64(cursor))) : 0;
     const objects = [];
     const delimitedPrefixes = new Set();
